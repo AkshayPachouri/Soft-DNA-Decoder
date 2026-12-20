@@ -30,6 +30,39 @@ official-simulator runs, and at 1.65 in 2 of 3.
 **Limits.** These are results from ETH's simulator, not from real sequencer reads. They have not been submitted to
 or verified by the challenge authors, and should not be read as an official leaderboard entry.
 
+## Second benchmark: DNA decay
+
+ETH's second challenge simulates DNA stored for about five half-lives: few strands survive intact, and the decoder must rebuild
+each strand from broken fragments (about 0.5% substitutions, 2.3% breakage per base, 10 physical copies, 30x sequencing).
+
+**10 MiB random file (10,485,760 bytes), official simulator, `decay --strict`, three simulator seeds:**
+
+| Simulator seed | Result | Time from reads to file |
+|---|---|---|
+| 4245 | byte-identical | 101 s |
+| 4246 | byte-identical | 116 s |
+| 4247 | byte-identical | 97 s |
+
+- Code rate: **1.57 bits per nucleotide** (1.5661; 357,097 strands of 150 nt, no constant regions), on the same 4-core machine.
+- The best rate reported for this challenge in the challenge paper is 1.1 bits per base (DBGPS).
+- The base-confidence table was fitted on a run with seed 4244, which is why that seed is not in the table.
+- The margin is thin: in every run the outer CRC + XOR layer had to repair 2 or 3 LDPC blocks that settled on a wrong codeword.
+  Two such blocks in one group of 100 would make the file fail.
+
+Method (`decay/`): each 150-nt strand is 66 nt payload, an 18-nt index (20-bit strand number + 16-bit CRC) and 66 nt payload.
+The decoder cuts the adapter and the C/T tail from each read, counts 23-mers, starts each strand at the 23-mer that begins with a
+valid index, walks the k-mer graph both ways taking the best-supported next base, turns the read counts into calibrated bit
+confidences, and decodes with LDPC rate 0.90 plus the same outer layer.
+
+```
+make
+cd decay/py && python3 codec_decay.py input.bin ../../designs.txt 0.90 100 && cd ../..
+# simulate with the official ETH binary: dt4dds-challenges decay designs.txt R1.txt R2.txt --strict -f txt
+scripts/run_decay.sh R1.txt designs.txt input.bin
+```
+
+These are simulator results; they have not been checked by the challenge authors.
+
 ## Method
 
 1. **Read handling:** cut the Illumina adapter from R1, shuffle, greedy 15-mer clustering on half of the reads,
@@ -46,7 +79,7 @@ or verified by the challenge authors, and should not be read as an official lead
 
 Per-base confidence is passed to the LDPC decoder as bit likelihoods. At this read depth hard decisions also decode
 small files; the gains come mainly from accurate strand reconstruction, careful clustering and a high-rate code.
-Soft-decision decoding of DNA storage reads has been published before (for example Derrick, *National Science Review*, 2024).
+Soft-decision decoding of DNA storage reads has been published before (for example Derrick, Ding et al., *National Science Review*, 2023).
 
 ## Usage
 
