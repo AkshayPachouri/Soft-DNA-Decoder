@@ -63,6 +63,31 @@ scripts/run_decay.sh R1.txt designs.txt input.bin
 
 These are simulator results; they have not been checked by the challenge authors.
 
+## Real reads: Microsoft clustered nanopore dataset
+
+This tests one part of the decoder on real sequencer data: rebuilding each strand from its noisy reads. It does not test
+decoding a whole file. Data: Microsoft's Clustered Nanopore Reads dataset (Srinivasavaradhan et al., ISIT 2021,
+github.com/microsoft/clustered-nanopore-reads-dataset): 10,000 random strands of 110 nt, read on an Oxford Nanopore MinION,
+269,709 reads already grouped by strand. A strand counts only if the rebuilt sequence matches the reference exactly.
+
+| Setting | Strands scored | Rebuilt exactly |
+|---|---|---|
+| First try, no tuning | all 10,000 | 94.77% |
+| Tuned on strands 1 to 2,500 only | strands 2,501 to 10,000 | 94.96% |
+| Same tuned settings | all 10,000 | 95.10% |
+
+All 10,000 strands take about 4 minutes on 4 cores. The best published figure we found for this dataset is 94.77% (BBS,
+as quoted in its 2025 bioRxiv preprint, which also lists DNA-GAN at 91.73% and DNAformer at 85.42%). We did not check that
+those papers scored the same set of strands, so this result is roughly level with the best published one, not a clear win.
+Most remaining misses are one wrong base inside a run of the same letter.
+
+```
+make
+git clone https://github.com/microsoft/clustered-nanopore-reads-dataset microsoft/clustered-nanopore-reads-dataset
+cd microsoft && python3 run_cnr.py            # all 10,000 strands
+SUB=2500:10000 python3 run_cnr.py             # test strands only
+```
+
 ## Method
 
 1. **Read handling:** cut the Illumina adapter from R1, shuffle, greedy 15-mer clustering on half of the reads,

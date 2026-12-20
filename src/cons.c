@@ -14,6 +14,7 @@
 #define MAXT 200
 #define MAXS 14   /* max truncation considered at each end */
 #define BAND 16
+static int SEED_LEN=78; void set_seed_len(int l){ SEED_LEN=l; }
 static int POLISH_READS=24; static int MODE=0; static int FL_CAND=16, PF_CAND=8; static int RESTARTS=4; static double LL_OK=-39.6;
 void set_restarts(int r,double thr){ RESTARTS=r; LL_OK=thr; }
 void set_cands(int a,int b){ FL_CAND=a; PF_CAND=b; }
@@ -30,6 +31,7 @@ static void init_par(void){
   for(int i=0;i<=MAXS;i++) P0.pst[i] = i<10 ? 0.97*sh[i]/t : 0.03/(MAXS-9);
   par_init=1;
 }
+void set_trunc(double p0){ init_par(); for(int i=0;i<=MAXS;i++) P0.pst[i]= i==0? p0 : (1-p0)/MAXS; }
 void set_params(double d,double ed,double ins,double ei,double eps){ init_par(); P0.d=d;P0.ed=ed;P0.ins=ins;P0.ei=ei;P0.eps=eps; }
 
 /* edit-distance alignment of read r (len n) to template t (len T), free template ends (<=MAXS).
@@ -56,7 +58,7 @@ static __thread int SEED_RANK=0;
 static int draft_consensus(const char*R,const int*off,const int*len,int nr,int L,char*t){
   /* start from the read whose length is the SEED_RANK-th closest to 78 */
   int best=0; { int used[MAXR]; memset(used,0,sizeof(int)*(nr<MAXR?nr:MAXR));
-    for(int r=0;r<=SEED_RANK && r<nr;r++){ int bd=1<<30; for(int k=0;k<nr&&k<MAXR;k++){ if(used[k])continue; int dd=abs(len[k]-78); if(dd<bd){bd=dd;best=k;} } used[best]=1; } }
+    for(int r=0;r<=SEED_RANK && r<nr;r++){ int bd=1<<30; for(int k=0;k<nr&&k<MAXR;k++){ if(used[k])continue; int dd=abs(len[k]-SEED_LEN); if(dd<bd){bd=dd;best=k;} } used[best]=1; } }
   int T=len[best]; if(T>MAXT-2)T=MAXT-2; memcpy(t,R+off[best],T);
   static __thread int cnt[MAXT][5], icnt[MAXT][5], cov[MAXT];
   signed char ali[MAXT], insb[MAXT]; char nt[MAXT];
