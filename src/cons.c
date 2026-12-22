@@ -32,6 +32,13 @@ static void init_par(void){
   par_init=1;
 }
 void set_trunc(double p0){ init_par(); for(int i=0;i<=MAXS;i++) P0.pst[i]= i==0? p0 : (1-p0)/MAXS; }
+static double HPD[7]={0,0,0,0,0,0,0}; static int HPON=0;
+void set_hp(double d1,double d2,double d3,double d4,double d5){ HPD[1]=d1;HPD[2]=d2;HPD[3]=d3;HPD[4]=d4;HPD[5]=d5;HPD[6]=d5; HPON=1; }
+void set_hp_off(void){ HPON=0; }
+/* dc[j] = deletion prob of template base t[j-1] (column j), j=1..T; dc[0]=dc[T+1]=d */
+static void hp_d(const char*t,int T,double d,double*dc){
+  dc[0]=d; dc[T+1]=d; if(!HPON){ for(int j=1;j<=T;j++) dc[j]=d; return; }
+  int i=0; while(i<T){ int k=i; while(k<T&&t[k]==t[i]) k++; int rl=k-i; if(rl>6) rl=6; for(int x=i;x<k;x++) dc[x+1]=HPD[rl]; i=k; } }
 void set_params(double d,double ed,double ins,double ei,double eps){ init_par(); P0.d=d;P0.ed=ed;P0.ins=ins;P0.ei=ei;P0.eps=eps; }
 
 /* edit-distance alignment of read r (len n) to template t (len T), free template ends (<=MAXS).
@@ -106,17 +113,17 @@ static double fb(const char*r,int n,const char*t,int T,double ll[][4],Stats*st){
   static __thread double fM[MAXR+1][MAXT+2],fI[MAXR+1][MAXT+2],fD[MAXR+1][MAXT+2];
   static __thread double bM[MAXR+1][MAXT+2],bI[MAXR+1][MAXT+2],bD[MAXR+1][MAXT+2];
   const Par*p=&P0; double aMM=1-p->d-p->ins, aMD=p->d, aMI=p->ins, aDD=p->ed, aDM=1-p->ed, aII=p->ei, aIM=1-p->ei;
-  double em1=1-p->eps, em0=p->eps/3;
-  for(int j=0;j<=T;j++){ fM[0][j]= j<=MAXS?p->pst[j]:0; fI[0][j]=0; fD[0][j]= j>0? aMD*fM[0][j-1]+aDD*fD[0][j-1] : 0; }
+  double em1=1-p->eps, em0=p->eps/3; double dc[MAXT+3]; hp_d(t,T,aMD,dc);
+  for(int j=0;j<=T;j++){ fM[0][j]= j<=MAXS?p->pst[j]:0; fI[0][j]=0; fD[0][j]= j>0? dc[j]*fM[0][j-1]+aDD*fD[0][j-1] : 0; }
   for(int i=1;i<=n;i++){
     memset(fM[i],0,sizeof(double)*(T+2)); memset(fI[i],0,sizeof(double)*(T+2)); memset(fD[i],0,sizeof(double)*(T+2));
     fI[i][0]=0.25*(aMI*fM[i-1][0]+aII*fI[i-1][0]);
     int ctr=(int)((double)i*T/n+0.5), lo=ctr-BAND, hi=ctr+BAND; if(lo<1)lo=1; if(hi>T)hi=T;
     for(int j=lo;j<=hi;j++){
       double e = r[i-1]==t[j-1]?em1:em0;
-      fM[i][j]=e*(aMM*fM[i-1][j-1]+aIM*fI[i-1][j-1]+aDM*fD[i-1][j-1]);
+      fM[i][j]=e*((1-dc[j]-aMI)*fM[i-1][j-1]+aIM*fI[i-1][j-1]+aDM*fD[i-1][j-1]);
       fI[i][j]=0.25*(aMI*fM[i-1][j]+aII*fI[i-1][j]);
-      fD[i][j]=aMD*fM[i][j-1]+aDD*fD[i][j-1]; } }
+      fD[i][j]=dc[j]*fM[i][j-1]+aDD*fD[i][j-1]; } }
   double Ptot=0;
   for(int j=0;j<=T;j++){ double pe = (T-j)<=MAXS ? p->pst[T-j] : 0; Ptot += pe*(fM[n][j]+fI[n][j]+fD[n][j]); }
   if(!(Ptot>0)) return -1e300;
@@ -130,7 +137,7 @@ static double fb(const char*r,int n,const char*t,int T,double ll[][4],Stats*st){
     double nm = (i<n && j<T) ? (r[i]==t[j]?em1:em0)*bM[i+1][j+1] : 0;
     double ni = (i<n) ? 0.25*bI[i+1][j] : 0;
     double nd = (j<T) ? bD[i][j+1] : 0;
-    bM[i][j]=aMM*nm+aMI*ni+aMD*nd+pe;
+    bM[i][j]=(1-dc[j+1]-aMI)*nm+aMI*ni+dc[j+1]*nd+pe;
     bI[i][j]=aIM*nm+aII*ni+pe;
     bD[i][j]=aDM*nm+aDD*nd+pe; } }
   if(st){
@@ -155,17 +162,17 @@ static double fb(const char*r,int n,const char*t,int T,double ll[][4],Stats*st){
 static double fwd(const char*r,int n,const char*t,int T){
   static __thread double fM[2][MAXT+2],fI[2][MAXT+2],fD[2][MAXT+2];
   const Par*p=&P0; double aMM=1-p->d-p->ins, aMD=p->d, aMI=p->ins, aDD=p->ed, aDM=1-p->ed, aII=p->ei, aIM=1-p->ei;
-  double em1=1-p->eps, em0=p->eps/3;
-  for(int j=0;j<=T;j++){ fM[0][j]= j<=MAXS?p->pst[j]:0; fI[0][j]=0; fD[0][j]= j>0? aMD*fM[0][j-1]+aDD*fD[0][j-1] : 0; }
+  double em1=1-p->eps, em0=p->eps/3; double dc[MAXT+3]; hp_d(t,T,aMD,dc);
+  for(int j=0;j<=T;j++){ fM[0][j]= j<=MAXS?p->pst[j]:0; fI[0][j]=0; fD[0][j]= j>0? dc[j]*fM[0][j-1]+aDD*fD[0][j-1] : 0; }
   int c=0;
   for(int i=1;i<=n;i++){ int q=c^1; memset(fM[q],0,sizeof(double)*(T+2)); memset(fI[q],0,sizeof(double)*(T+2)); memset(fD[q],0,sizeof(double)*(T+2));
     fI[q][0]=0.25*(aMI*fM[c][0]+aII*fI[c][0]);
     int ctr=(int)((double)i*T/n+0.5), lo=ctr-BAND, hi=ctr+BAND; if(lo<1)lo=1; if(hi>T)hi=T;
     for(int j=lo;j<=hi;j++){
       double e = r[i-1]==t[j-1]?em1:em0;
-      fM[q][j]=e*(aMM*fM[c][j-1]+aIM*fI[c][j-1]+aDM*fD[c][j-1]);
+      fM[q][j]=e*((1-dc[j]-aMI)*fM[c][j-1]+aIM*fI[c][j-1]+aDM*fD[c][j-1]);
       fI[q][j]=0.25*(aMI*fM[c][j]+aII*fI[c][j]);
-      fD[q][j]=aMD*fM[q][j-1]+aDD*fD[q][j-1]; }
+      fD[q][j]=dc[j]*fM[q][j-1]+aDD*fD[q][j-1]; }
     c=q; }
   double Ptot=0;
   for(int j=0;j<=T;j++){ double pe = (T-j)<=MAXS ? p->pst[T-j] : 0; Ptot += pe*(fM[c][j]+fI[c][j]+fD[c][j]); }
@@ -214,17 +221,17 @@ static int force_len(const char*R,const int*off,const int*len,int nr,char*t,int 
   while(T!=L && guard++<40){
     memset(&st,0,sizeof st);
     for(int k=0;k<nr;k++) fb(R+off[k],len[k],t,T,NULL,&st);
-    Edit cand[64]; int nc=0;
+    Edit cand[300]; int nc=0; int FLC=FL_CAND>280?280:FL_CAND;
     if(T>L){
       cand[nc++]=(Edit){1,0,0,0}; cand[nc++]=(Edit){1,T-1,0,0};
       double sc[MAXT]; for(int j=0;j<T;j++) sc[j]=st.del[j];
-      for(int r=0;r<FL_CAND;r++){ int bj=-1; double bv=0.01*nr; for(int j=0;j<T;j++) if(sc[j]>bv){bv=sc[j];bj=j;} if(bj<0)break; sc[bj]=-1; cand[nc++]=(Edit){1,bj,0,0}; }
+      for(int r=0;r<FLC;r++){ int bj=-1; double bv=0.01*nr; for(int j=0;j<T;j++) if(sc[j]>bv){bv=sc[j];bj=j;} if(bj<0)break; sc[bj]=-1; cand[nc++]=(Edit){1,bj,0,0}; }
     } else {
       double sc[MAXT+2]; for(int j=0;j<=T;j++){ sc[j]=0; for(int b=0;b<4;b++) sc[j]+=st.ins[j][b]; }
-      for(int r=0;r<FL_CAND;r++){ int bj=-1; double bv=0.01*nr; for(int j=0;j<=T;j++) if(sc[j]>bv){bv=sc[j];bj=j;} if(bj<0)break; sc[bj]=-1;
+      for(int r=0;r<FLC;r++){ int bj=-1; double bv=0.01*nr; for(int j=0;j<=T;j++) if(sc[j]>bv){bv=sc[j];bj=j;} if(bj<0)break; sc[bj]=-1;
         int ib=0; for(int b=1;b<4;b++) if(st.ins[bj][b]>st.ins[bj][ib]) ib=b; cand[nc++]=(Edit){2,bj,ib,0}; }
       /* the ends: let the reads vote for the base via substitution stats of a neighbour is weak; try all 4 */
-      for(int b=0;b<4 && nc<62;b++){ cand[nc++]=(Edit){2,0,b,0}; cand[nc++]=(Edit){2,T,b,0}; }
+      for(int b=0;b<4 && nc<298;b++){ cand[nc++]=(Edit){2,0,b,0}; cand[nc++]=(Edit){2,T,b,0}; }
     }
     double bv=-1e300; int bT=T;
     for(int c=0;c<nc;c++){ int T2=apply_edit(t,T,cand[c],tt); double v=total_ll(R,off,len,nr,tt,T2); if(v>bv){bv=v;memcpy(bt,tt,T2);bT=T2;} }

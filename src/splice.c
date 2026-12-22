@@ -9,12 +9,12 @@ typedef struct { int n; const char*r; double *M,*I,*D,*bM,*bI,*bD; } RB;  /* (n+
 static void rb_compute(RB*x,const char*t,int T){
   const Par*p=&P0; double aMM=1-p->d-p->ins, aMD=p->d, aMI=p->ins, aDD=p->ed, aDM=1-p->ed, aII=p->ei, aIM=1-p->ei;
   double em1=1-p->eps, em0=p->eps/3; int n=x->n; const char*r=x->r; int S=n+1;
-  double *M=x->M,*I=x->I,*D=x->D;
+  double *M=x->M,*I=x->I,*D=x->D; double dc[MAXT+3]; hp_d(t,T,aMD,dc);
   for(int j=0;j<=T;j++){
     double*cM=M+j*S,*cI=I+j*S,*cD=D+j*S; const double*pM=M+(j-1)*S,*pI=I+(j-1)*S,*pD=D+(j-1)*S;
-    cM[0]= j<=MAXS?p->pst[j]:0; cI[0]=0; cD[0]= j>0? aMD*pM[0]+aDD*pD[0]:0;
+    cM[0]= j<=MAXS?p->pst[j]:0; cI[0]=0; cD[0]= j>0? dc[j]*pM[0]+aDD*pD[0]:0;
     for(int i=1;i<=n;i++){
-      if(j>0){ double e= r[i-1]==t[j-1]?em1:em0; cM[i]=e*(aMM*pM[i-1]+aIM*pI[i-1]+aDM*pD[i-1]); cD[i]=aMD*pM[i]+aDD*pD[i]; }
+      if(j>0){ double e= r[i-1]==t[j-1]?em1:em0; cM[i]=e*((1-dc[j]-aMI)*pM[i-1]+aIM*pI[i-1]+aDM*pD[i-1]); cD[i]=dc[j]*pM[i]+aDD*pD[i]; }
       else { cM[i]=0; cD[i]=0; }
       cI[i]=0.25*(aMI*cM[i-1]+aII*cI[i-1]);
     }
@@ -27,7 +27,7 @@ static void rb_compute(RB*x,const char*t,int T){
       double nm=(i<n&&j<T)? (r[i]==t[j]?em1:em0)*nM[i+1]:0;
       double ni=(i<n)? 0.25*cI[i+1]:0;
       double nd=(j<T)? nD[i]:0;
-      cM[i]=aMM*nm+aMI*ni+aMD*nd+pe; cI[i]=aIM*nm+aII*ni+pe; cD[i]=aDM*nm+aDD*nd+pe;
+      cM[i]=(1-dc[j+1]-aMI)*nm+aMI*ni+dc[j+1]*nd+pe; cI[i]=aIM*nm+aII*ni+pe; cD[i]=aDM*nm+aDD*nd+pe;
     }
   }
 }
@@ -41,7 +41,7 @@ static double rb_splice(const RB*x,const char*t,int T,int a,int b,const char*X,i
   const Par*p=&P0; double aMM=1-p->d-p->ins, aMD=p->d, aMI=p->ins, aDD=p->ed, aDM=1-p->ed, aII=p->ei, aIM=1-p->ei;
   double em1=1-p->eps, em0=p->eps/3; int n=x->n,S=n+1; const char*r=x->r;
   int delta=m-(b-a), Tn=T+delta, c=a+m;
-  double sum=0;
+  double sum=0; char tp[MAXT+4]; memcpy(tp,t,a); for(int q=0;q<m;q++) tp[a+q]=X[q]; memcpy(tp+c,t+b,T-b); double dcn[MAXT+4]; hp_d(tp,Tn,aMD,dcn);
   /* end terms for unchanged prefix columns c'<a (t' coords == original) */
   for(int cc=Tn-MAXS<0?0:Tn-MAXS; cc<a && cc<=c; cc++){ int d=Tn-cc; if(d>=0&&d<=MAXS) sum+=p->pst[d]*(x->M[cc*S+n]+x->I[cc*S+n]+x->D[cc*S+n]); }
   double bufA[3][SPN+2], bufB[3][SPN+2]; double (*pc)[SPN+2]=bufA, (*nc)[SPN+2]=bufB;
@@ -50,10 +50,10 @@ static double rb_splice(const RB*x,const char*t,int T,int a,int b,const char*X,i
   { int d=Tn-a; if(a<=c && d>=0 && d<=MAXS) sum+=p->pst[d]*(cM[n]+cI[n]+cD[n]); }  /* column a itself */
   for(int q=0;q<m;q++){
     int col=a+q+1; char base=X[q];
-    nc[0][0]= col<=MAXS?p->pst[col]:0; nc[1][0]=0; nc[2][0]=aMD*pc[0][0]+aDD*pc[2][0];
+    nc[0][0]= col<=MAXS?p->pst[col]:0; nc[1][0]=0; nc[2][0]=dcn[col]*pc[0][0]+aDD*pc[2][0];
     for(int i=1;i<=n;i++){ double e= r[i-1]==base?em1:em0;
-      nc[0][i]=e*(aMM*pc[0][i-1]+aIM*pc[1][i-1]+aDM*pc[2][i-1]);
-      nc[2][i]=aMD*pc[0][i]+aDD*pc[2][i];
+      nc[0][i]=e*((1-dcn[col]-aMI)*pc[0][i-1]+aIM*pc[1][i-1]+aDM*pc[2][i-1]);
+      nc[2][i]=dcn[col]*pc[0][i]+aDD*pc[2][i];
       nc[1][i]=0.25*(aMI*nc[0][i-1]+aII*nc[1][i-1]); }
     { int d=Tn-col; if(d>=0&&d<=MAXS) sum+=p->pst[d]*(nc[0][n]+nc[1][n]+nc[2][n]); }
     double (*tmp)[SPN+2]=pc; pc=nc; nc=tmp;
@@ -61,8 +61,8 @@ static double rb_splice(const RB*x,const char*t,int T,int a,int b,const char*X,i
   if(m>0){ cM=pc[0]; cI=pc[1]; cD=pc[2]; }
   if(b<T){
     const double *nbM=x->bM+(b+1)*S, *nbD=x->bD+(b+1)*S; char tb=t[b];
-    for(int i=0;i<n;i++) sum+=(aMM*cM[i]+aIM*cI[i]+aDM*cD[i])*(r[i]==tb?em1:em0)*nbM[i+1];
-    for(int i=0;i<=n;i++) sum+=(aMD*cM[i]+aDD*cD[i])*nbD[i];
+    for(int i=0;i<n;i++) sum+=((1-dcn[c+1]-aMI)*cM[i]+aIM*cI[i]+aDM*cD[i])*(r[i]==tb?em1:em0)*nbM[i+1];
+    for(int i=0;i<=n;i++) sum+=(dcn[c+1]*cM[i]+aDD*cD[i])*nbD[i];
   }
   for(int j0=c+1;j0<=MAXS;j0++){ int oj=j0-delta; if(oj>=0&&oj<=T) sum+=p->pst[j0]*x->bM[oj*S+0]; }
   return sum;
@@ -121,9 +121,10 @@ static void polish_fixed2(const char*R,const int*off,const int*len,int nr,char*t
   if(SPcap<need){ free(SPbuf); SPbuf=malloc(sizeof(double)*need); SPcap=need; }
   for(int k=0;k<nr;k++){ int n=len[k]; if(n>SPN) n=SPN; double*b0=SPbuf+per*k; size_t blk=(size_t)(SPN+1)*(MAXT+3);
     rb[k]=(RB){n,R+off[k],b0,b0+blk,b0+2*blk,b0+3*blk,b0+4*blk,b0+5*blk}; }
-  char tt[MAXT+4], t2[MAXT+4], bt[MAXT+4];
+  char tt[MAXT+4], t2[MAXT+4], bt[MAXT+4], prevt[MAXT+4]; double prevb=-1e300;
   for(int round=0;round<12;round++){
     double base=0; for(int k=0;k<nr;k++){ rb_compute(&rb[k],t,T); base+=log(rb_total(&rb[k],T)+1e-300); }
+    if(HPON){ if(round>0 && base<prevb-1e-9){ memcpy(t,prevt,T); break; } memcpy(prevt,t,T); prevb=base; }
     double bv=base+1e-6; int found=0;
     /* substitutions: all positions, all bases (exact) */
     for(int a=0;a<T;a++) for(int x=0;x<4;x++){ if(x==t[a]) continue; char X=x; double s=0;

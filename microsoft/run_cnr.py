@@ -6,6 +6,7 @@ import common as C
 lib=C._lib
 lib.set_seed_len.argtypes=[ctypes.c_int]; lib.set_trunc.argtypes=[ctypes.c_double]
 lib.set_mode.argtypes=[ctypes.c_int]; lib.set_restarts.argtypes=[ctypes.c_int,ctypes.c_double]
+lib.set_hp.argtypes=[ctypes.c_double]*5; lib.set_cands.argtypes=[ctypes.c_int,ctypes.c_int]; lib.set_polish_reads.argtypes=[ctypes.c_int]
 D=os.environ.get('CNR', os.path.join(HERE,'clustered-nanopore-reads-dataset'))+'/'
 cent=[l.strip() for l in open(D+'Centers.txt') if l.strip()]
 cl=[];cur=[]
@@ -16,10 +17,13 @@ for l in open(D+'Clusters.txt'):
 if cur: cl.append(cur)
 cl=cl[1:1+len(cent)]
 L=110
-d,ed,ins,ei,eps=[float(x) for x in os.environ.get('PAR','0.03 0.2 0.025 0.2 0.025').split()]
-lib.set_params(d,ed,ins,ei,eps); lib.set_trunc(float(os.environ.get('T0','0.9'))); lib.set_seed_len(L)
+d,ed,ins,ei,eps=[float(x) for x in os.environ.get('PAR','0.03 0.2 0.02 0.2 0.022').split()]
+lib.set_params(d,ed,ins,ei,eps)
+# deletion probability by length of the letter run (1,2,3,4,5+); HP=off keeps one rate for all
+if os.environ.get('HP','')!='off': lib.set_hp(*map(float,os.environ.get('HP','0.03 0.038 0.061 0.098 0.186').split()))
+lib.set_cands(*map(int,os.environ.get('CANDS','64 32').split())); lib.set_polish_reads(int(os.environ.get('PR','40'))); lib.set_trunc(float(os.environ.get('T0','0.9'))); lib.set_seed_len(L)
 lib.set_mode(int(os.environ.get('MODE','12'))); lib.set_restarts(int(os.environ.get('RS','4')),float(os.environ.get('LLOK','-39.6')))
-maxr=int(os.environ.get('MAXR','30')); sub=os.environ.get('SUB')
+maxr=int(os.environ.get('MAXR','60')); sub=os.environ.get('SUB')
 idx=list(range(len(cent))) if not sub else list(range(*map(int,sub.split(':'))))
 cap=int(os.environ.get('CAP','0'))
 clusters=[C.seqs_to_arr(cl[i][:cap] if cap else cl[i]) if cl[i] else C.seqs_to_arr([cent[i][:0]+'A'*L]) for i in idx]

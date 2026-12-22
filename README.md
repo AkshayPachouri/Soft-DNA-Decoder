@@ -24,11 +24,25 @@ incompressible 10 MB file recovered byte-identically within one hour on consumer
 - Hardware: a 4-core cloud machine with 15 GB RAM and no GPU (the challenge page suggests e.g. 16 cores and 32 GB).
 - The best rate reported for this challenge in the challenge paper is 0.6 bits per base (DNA-RS).
 
+**Second setting: LDPC rate 0.95 (1.60 bits per nucleotide).** Same decoder and settings, only the LDPC rate raised from 0.92
+to 0.95 (`python3 encode.py input.bin designs.txt 0.95 100`, then `scripts/run_challenge.sh R1.txt designs.txt input.bin 0.95 100`):
+
+| Simulator seed | Result | Time from reads to file | Blocks repaired by the outer layer |
+|---|---|---|---|
+| 6001 | byte-identical | 53.3 min | 2 |
+| 6002 | byte-identical | 52.8 min | 3 |
+| 6003 | byte-identical | 53.2 min | 1 |
+
+- Code rate: **1.60 bits per nucleotide** (1.5971; 656,565 strands of 80 nt).
+- This setting has less room for error than the 1.55 setting above: each run needed 1 to 3 repaired blocks, and on the same
+  4-core machine it took about 53 minutes against the 1-hour limit (the machine ran slower that day; the 1.55 runs took 37-40 min).
+  The rate 0.95 was picked by replaying the measured error pattern of a 1.55 run through codes of other rates: 0.96 already fails.
+
 On a smaller 31 KB file the decoder recovered the data byte-identically at 1.61 bits per base in 3 of 3
 official-simulator runs, and at 1.65 in 2 of 3.
 
-**Limits.** These are results from ETH's simulator, not from real sequencer reads. They have not been submitted to
-or verified by the challenge authors, and should not be read as an official leaderboard entry.
+**Limits.** These are results from ETH's simulator, not from real sequencer reads. They have not been verified by the
+challenge authors, and should not be read as an official leaderboard entry.
 
 ## Second benchmark: DNA decay
 
@@ -75,11 +89,18 @@ github.com/microsoft/clustered-nanopore-reads-dataset): 10,000 random strands of
 | First try, no tuning | all 10,000 | 94.77% |
 | Tuned on strands 1 to 2,500 only | strands 2,501 to 10,000 | 94.96% |
 | Same tuned settings | all 10,000 | 95.10% |
+| Improved rebuilder (see below), tuned on strands 1 to 2,500 only | strands 2,501 to 10,000 | **96.24%** (7,218 of 7,500) |
+| Same improved settings | all 10,000 | **96.50%** (9,650) |
 
 All 10,000 strands take about 4 minutes on 4 cores. The best published figure we found for this dataset is 94.77% (BBS,
 as quoted in its 2025 bioRxiv preprint, which also lists DNA-GAN at 91.73% and DNAformer at 85.42%). We did not check that
 those papers scored the same set of strands, so this result is roughly level with the best published one, not a clear win.
-Most remaining misses are one wrong base inside a run of the same letter.
+The improved rebuilder searches more candidate edits when fixing the strand length, uses more reads while polishing, and
+lets the deletion rate depend on the length of the letter run (on these reads a base inside a run of 5 or more is dropped about
+6 times as often as a lone base). The held-out strands 2,501 to 10,000 were scored once, after the settings were frozen. 16 strands
+have no reads at all, so 99.84% is the most any method can reach without guessing. Most remaining misses are one wrong base inside
+a run of the same letter, where only a few reads support either answer. The improved run takes about 13 minutes for all 10,000
+strands on 4 cores.
 
 ```
 make
